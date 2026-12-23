@@ -20,6 +20,11 @@ function toUnicode(src, unknown = new Set()) {
     const v = FULL[ch] ?? SIGN[ch] ?? OTHER[ch];
     if (v === undefined) { unknown.add(ch); out += ch; } else out += v;
   }
+  return arrange(out, unknown);
+}
+
+// \uE000 = ि typed before its consonant, \uE002 = reph after its syllable, \uE001 = colon or visarga
+function arrange(out, unknown = new Set()) {
   out = out.replace(/इ\uE002/g, 'ई').replace(/्््*/g, '्')
     .replace(/ाे/g, 'ो').replace(/ाै/g, 'ौ').replace(/ाॉ/g, 'ॉ').replace(/([ेैोौ])\1+/g, '$1')
     .replace(new RegExp(`\uE000(${CL}(?:्र)?)`, 'g'), '$1ि')
@@ -31,4 +36,4 @@ function toUnicode(src, unknown = new Set()) {
   out = out.replace(new RegExp(`(^|[^ऀ-ॿ])(${VISARGA})\uE001`, 'g'), '$1$2ः').replace(/दु\uE001ख/g, 'दुःख').replace(/\uE001/g, ':').replace(/[\uE000\uE002]/g, '');
   return out.normalize('NFC');
 }
-module.exports = { toUnicode };
+module.exports = { toUnicode, arrange };

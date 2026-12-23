@@ -7,14 +7,29 @@ const key = s => String(s || '').toLowerCase().normalize('NFD').replace(/&/g, 'a
 const hkey = s => key(s).replace(/[नणमञङ]्/g, '').replace(/[ंँ\u093c]/g, '').replace(/ी/g, 'ि').replace(/ू/g, 'ु');
 const same = (a, b) => !!key(a) && (key(a) === key(b) || (/[\u0900-\u097f]/.test(a) && hkey(a) === hkey(b)));
 
+// at most one letter different (राजनांदगांव / राजनंदगांव)
+function oneOff(a, b) {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0; while (i < a.length && a[i] === b[i]) i++;
+  let j = 0; while (j < Math.min(a.length, b.length) - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+  return Math.max(a.length, b.length) - i - j <= 1;
+}
 function findDistrict(name, L) {
   const st = L.states.find(s => s.state_lg_code === cfg.stateLgCode);
+  const inState = new Set(L.districts.filter(d => d.state_id === st?.state_id).map(d => d.district_id));
   const ids = new Set([...L.districts, ...L.districtNames].filter(d => same(name, d.name)).map(d => d.district_id));
   const codes = [...new Set(L.districts.filter(d => d.state_id === st?.state_id && d.district_lg_code && ids.has(d.district_id)).map(d => d.district_lg_code))];
-  return codes.length === 1 ? codes[0] : null;
+  if (codes.length) return codes.length === 1 ? codes[0] : null;
+  // PDF mein chhota naam: "कांकेर" = "उत्तर बस्तर कांकेर", "बलौदा बाजार" = "बलौदाबाजार-भाटापारा"
+  const h = hkey(name); if (h.length < 4) return null;
+  const part = new Set([...L.districts, ...L.districtNames].filter(d => inState.has(d.district_id) && (hkey(d.name).startsWith(h) || hkey(d.name).endsWith(h))).map(d => d.district_id));
+  if (!part.size && h.length >= 6) for (const d of [...L.districts, ...L.districtNames]) if (inState.has(d.district_id) && oneOff(hkey(d.name), h)) part.add(d.district_id);
+  const near = [...new Set(L.districts.filter(d => part.has(d.district_id) && d.district_lg_code).map(d => d.district_lg_code))];
+  return near.length === 1 ? near[0] : null;
 }
 function findStation(sec, L) {
-  const hay = key(sec.header);
+  const hay = key(sec.header), hi = L.stations.filter(s => s.is_active && hkey(s.station_name_h).length > 12 && hkey(sec.header).includes(hkey(s.station_name_h)));
+  if (hi.length === 1) return hi[0];
   const s = L.stations.filter(s => s.is_active).map(s => {
     const w = s.station_name.split(/[^A-Za-z]+/).filter(x => x.length > 2).map(key);
     return { s, score: w.length ? w.filter(x => hay.includes(x)).length / w.length : 0 };
@@ -22,7 +37,8 @@ function findStation(sec, L) {
   return s[0] && s[0].score >= 0.8 && (!s[1] || s[0].score > s[1].score) ? s[0].s : null;
 }
 function findCrop(name, L) {           // -> [{crop_id, cat_id}] or []
-  for (const [a, v] of Object.entries(cfg.cropAlias)) if (same(a, name)) {
+  name = String(name || '').replace(/(\S)\s*फसल$/, '$1');
+  for (const [a, v] of Object.entries({ ...CROPS, ...cfg.cropAlias })) if (same(a, name)) {
     if (v.crop) { const c = L.crops.find(c => c.crop_id === v.crop); return c ? [{ crop_id: c.crop_id, cat_id: c.crop_group_id }] : []; }
     return v.groups.map(g => ({ crop_id: null, cat_id: g }));
   }
@@ -33,10 +49,13 @@ function findCrop(name, L) {           // -> [{crop_id, cat_id}] or []
   const g = [...L.groups, ...L.groupNames].find(g => same(name, g.name) || same(String(name).replace(/\s*(crops?|फसल\S*)$/i, ''), g.name));
   return g ? [{ crop_id: null, cat_id: g.crop_group_id, group: true }] : [];
 }
+// चना m_crop mein do baar hai (18 Gram, 1148 Chickpea): English PDF ki tarah 1148
+const CROPS = { चना: { crop: 1148 } };
+const STAGES = { 'पकने की': 7, 'परिपक्व': 7 };
 function findStage(text, L) {
   const parts = String(text || '').split(/[/,]| and | एवं /).map(s => s.replace(/stages?|अवस्था/gi, '').trim()).filter(Boolean);
   const ids = parts.map(p => {
-    for (const [a, id] of Object.entries(cfg.stageAlias)) if (same(a, p)) return id;
+    for (const [a, id] of Object.entries({ ...STAGES, ...cfg.stageAlias })) if (same(a, p)) return id;
     const k = key(p), h = hkey(p);
     const s = L.stages.find(s => same(p, s.stage_name) || same(p, s.stage_name_h)) ||
       L.stages.find(s => key(s.stage_name).startsWith(k) || hkey(s.stage_name_h).startsWith(h));
@@ -57,6 +76,10 @@ function mapToRows(pdf, L, opt = {}) {
   const station = opt.stationId ? L.stations.find(s => s.id === +opt.stationId) : findStation(first, L);
   if (!station) errors.push('Station pehchana nahi gaya. Station chunein (ya weather_station mein jodein).');
 
+  for (const s of S) for (const f of s.fatal || []) errors.push(`${s.district}: ${f}`);
+  const oneLang = !S.some(s => s.lang === 'en') ? 'Hindi' : !S.some(s => s.lang === 'hi') ? 'English' : null;
+  if (oneLang) warnings.push(`Yeh PDF sirf ${oneLang} mein hai, isliye ${oneLang === 'Hindi' ? 'English' : 'Hindi'} rows nahi banengi`);
+
   // pair English and Hindi sections of the same district
   const D = new Map();
   for (const s of S) {
@@ -74,11 +97,11 @@ function mapToRows(pdf, L, opt = {}) {
   for (const d of D.values()) {
     const { en, hi } = d, main = en || hi;
     d.name = (en || hi).district;
-    if (!en || !hi) warnOnce(`${d.name}: ${en ? 'Hindi' : 'English'} section PDF mein nahi hai`);
+    if (!oneLang && (!en || !hi)) warnOnce(`${d.name}: ${en ? 'Hindi' : 'English'} section PDF mein nahi hai`);
     const add = (type, cat, crop, stage, e, h) => { if (e || h) details.push({ district: d.name, district_lg_code: d.code, advisory_type_id: type, cat_id: cat, crop_id: crop, crop_stage_id: stage, en: e || null, hi: h || null }); };
     const pick = k => [en?.[k], hi?.[k]];
     const need = { general: 'General Advisory', message: 'Message Advisory', warning: 'Weather Warning Impact', agromet: 'Agromet Advisory', fruit: 'Fruit & vegetable', animal: 'Animal husbandry' };
-    for (const [k, label] of Object.entries(need)) for (const s of [en, hi]) if (s && !s[k]) warnOnce(`${label} (${s.lang === 'hi' ? 'Hindi' : 'English'}) nahi mila: ${s.district}`);
+    for (const [k, label] of Object.entries(need)) for (const s of [en, hi]) if (s && !s[k] && !(s.format === 'mausamcg' && ['message', 'warning', 'agromet'].includes(k))) warnOnce(`${label} (${s.lang === 'hi' ? 'Hindi' : 'English'}) nahi mila: ${s.district}`);
     for (const k of ['general', 'message', 'warning', 'agromet']) add(dt[k], null, null, null, ...pick(k));
 
     // crops: match rows by crop, then by position
@@ -137,7 +160,7 @@ function mapToRows(pdf, L, opt = {}) {
   // PDF mein sirf range hai: is avadhi ka sabse zyada max temp / subah humidity / wind, sabse kam min temp / dopahar humidity
   const lo = k => o[k]?.[0] ?? null, up = k => o[k]?.[1] ?? null;
   const obs = o && o.from && o.to ? { from_date: o.from, to_date: o.to, row: { observation_date: o.to, max_temperature: up('tmax'), min_temperature: lo('tmin'),
-    rainfall: lo('rainfall'), relative_humidity_1: up('rh1'), relative_humidity_2: lo('rh2'), wind_speed: up('wind') } } : null;
+    rainfall: lo('rainfall'), relative_humidity_1: up('rh1'), relative_humidity_2: lo('rh2'), wind_speed: up('wind'), ...(o.evaporation != null ? { evaporation: o.evaporation } : {}) } } : null;
   if (!o) warnings.push('Pichhle hafte ki observation table nahi mili');
   else if (!obs) warnings.push('Observation ki from/to date nahi mili, weather_observation mein row nahi jayegi');
   return { bulletin, details, forecast, summaries, observation, obs, errors, warnings, pageCount: pdf.pageCount,

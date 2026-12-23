@@ -30,6 +30,10 @@ Upload screen chahiye to `node server.js`, phir http://localhost:4100
 - `stagePick`: "Sowing/Vegetative" mein pehli (`first`) ya aakhri (`last`) stage
 - `cloudUnit`: `percent` (PDF jaisa) ya `okta` (0-8)
 
+## Kaunse PDF format chalte hain (format apne aap pehchana jata hai)
+- **Jagdalpur**: "Bulletin No. 98", Hindi (Kruti Dev) + English
+- **Raipur (Mausam CG)**: "वर्ष: 34 क्रमांक: 93 दिनांक 21.11.2025", sirf Hindi. क्रमांक = bulletin_no. Shuru ke panno se sirf pichhle dinon ka mausam (ausat) liya jata hai, baaki zile wale panno se.
+
 ## Kya insert hota hai
 imd_advisory_main, imd_advisory_detail (language_id 1 Hindi, 2 English), weather_forecast, weather_forecast_summary, weather_observation_summary, weather_observation.
 

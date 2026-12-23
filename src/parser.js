@@ -1,6 +1,7 @@
 'use strict';
 // PDF -> plain structured data. No database IDs here.
 const { readPdf, BUL } = require('./pdfText');
+const mausamCG = require('./parserMausamCG');
 
 const MONTHS = [['jan','जन'],['feb','फर','फ़र'],['mar','मार्च'],['apr','अप्र'],['may','मई'],['jun','जून'],['jul','जुल'],['aug','अग'],['sep','सित'],['oct','अक्ट','अक्तू'],['nov','नव'],['dec','दिस','दिंस']];
 const month = s => { s = s.toLowerCase().replace(/[^a-z\u0900-\u097f]/g, ''); return MONTHS.findIndex(a => a.some(p => s.startsWith(p))) + 1; };
@@ -155,12 +156,17 @@ function parseSection(pages, join) {
 async function parsePdf(buffer) {
   const doc = await readPdf(buffer);
   if (doc.chars < 200) throw new Error('PDF mein text nahi hai (scanned image lagti hai). Iske liye OCR chahiye.');
+  if (mausamCG.matches(doc)) {
+    const r = mausamCG.parse(doc);
+    if (/\uFFFD/.test(JSON.stringify(r.sections))) r.issues.push('Hindi font ke kuch characters convert nahi hue');
+    return r;
+  }
   const groups = [];
   for (const p of doc.pages) {
     if (p.lines.some(l => /(Bulletin\s*No|बुलेटिन\s*क्रमांक)/i.test(l.text))) groups.push([]);
     if (groups.length) groups[groups.length - 1].push(p);
   }
-  if (!groups.length) throw new Error('Yeh agromet bulletin format nahi lagta: "Bulletin No." nahi mila.');
+  if (!groups.length) throw new Error('Yeh bulletin format pehchana nahi gaya: na "Bulletin No." mila, na "वर्ष / क्रमांक / दिनांक".');
   const issues = [];
   if (doc.unknown.size) issues.push(`Hindi font ke kuch characters convert nahi hue: ${[...doc.unknown].join(' ')}`);
   if (doc.otherLegacy.size) issues.push(`Naya Hindi font mila jo supported nahi hai: ${[...doc.otherLegacy].join(', ')}`);
