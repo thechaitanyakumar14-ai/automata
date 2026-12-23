@@ -18,9 +18,28 @@ function observationStatements(m) {
   ];
 }
 function buildStatements(m) {
-  const b = m.bulletin, st = m.obs ? observationStatements(m) : [], main = { advisory_main_id: '@main' };
+  const b = m.bulletin, st = m.obs ? observationStatements(m) : [];
   st.push(ins('imd_advisory_main', { advisory_date: b.advisory_date, from_date: b.from_date, to_date: b.to_date, station_id: b.station_id, bulletin_no: b.bulletin_no }, { create_datetime: 'NOW()' }));
   st.push(['SET @main = LAST_INSERT_ID()', []], ['UPDATE `imd_advisory_main` SET `advisory_main_id` = @main WHERE `id` = @main', []]);
+  return st.concat(childStatements(m));
+}
+
+// Pehle se maujood bulletin ko PDF ke data se badalta hai. imd_advisory_main ki id wahi rehti hai.
+// Sirf isi bulletin (advisory_main_id = @main) ki rows hatti hain, aur observation ki wahi ek row.
+const CHILD = ['imd_advisory_detail', 'weather_forecast', 'weather_forecast_summary', 'weather_observation_summary'];
+function replaceStatements(m, id) {
+  const b = m.bulletin, st = [['SET @main = ?', [id]]];
+  for (const t of CHILD) st.push([`DELETE FROM \`${t}\` WHERE \`advisory_main_id\` = @main`, []]);
+  if (m.obs) {
+    st.push(['DELETE FROM `weather_observation` WHERE `station_id` = ? AND `observation_issue_date` = ? AND `observation_date` = ?', [b.station_id, b.advisory_date, m.obs.row.observation_date]]);
+    st.push(...observationStatements(m));
+  }
+  st.push(['UPDATE `imd_advisory_main` SET `advisory_main_id` = @main, `from_date` = ?, `to_date` = ? WHERE `id` = @main', [b.from_date, b.to_date]]);
+  return st.concat(childStatements(m));
+}
+
+function childStatements(m) {
+  const b = m.bulletin, st = [], main = { advisory_main_id: '@main' };
   for (const d of m.details) {
     const row = (lang, text) => ({ cat_id: d.cat_id, crop_id: d.crop_id, crop_stage_id: d.crop_stage_id, advisory_type_id: d.advisory_type_id, advisory: text, language_Id: cfg.language[lang], district_lg_code: d.district_lg_code, state_lg_code: cfg.stateLgCode, station_id: b.station_id });
     const langs = ['en', 'hi'].filter(l => d[l]);
@@ -39,4 +58,4 @@ function toSqlFile(m) {
   return [`-- Bulletin No. ${b.bulletin_no}, ${b.advisory_date}, station_id ${b.station_id}`, ...Object.entries(m.counts).map(([t, n]) => `-- ${t}: ${n}`),
     'SET NAMES utf8mb4;', 'START TRANSACTION;', ...buildStatements(m).map(([q, p]) => format(q, p) + ';'), 'COMMIT;', ''].join('\n');
 }
-module.exports = { buildStatements, observationStatements, toSqlFile };
+module.exports = { CHILD, replaceStatements, buildStatements, observationStatements, toSqlFile };

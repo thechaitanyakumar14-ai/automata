@@ -1,6 +1,6 @@
 'use strict';
 const fs = require('fs'), path = require('path');
-const cfg = require('../config'), { buildStatements, observationStatements } = require('./sql');
+const cfg = require('../config'), { CHILD, buildStatements, replaceStatements } = require('./sql');
 const CACHE = path.join(__dirname, '..', 'lookups.json');
 const hasDb = () => !!(cfg.db.user && cfg.db.password);
 const connect = () => require('mysql2/promise').createConnection({ ...cfg.db, charset: 'utf8mb4', dateStrings: true, connectTimeout: 10000 });
@@ -43,13 +43,18 @@ async function inTransaction(c, statements, idVar) {
   } catch (e) { await c.rollback(); throw e; }
 }
 
-// Pehle se insert ho chuke bulletin mein sirf weather_observation ki row jodta hai. false = pehle se hai / kuch karna nahi
-async function addObservation(m, dry) {
-  if (!m.obs || !m.bulletin.station_id) return false;
+// Wahi bulletin (station + number + date) pehle se hai to uska data PDF se badalta hai. null = aisa bulletin nahi hai
+async function replace(m, dry) {
+  const b = m.bulletin; if (!b.station_id) return null;
   const c = await connect();
   try {
-    if (await hasObs(c, m.bulletin)) return false;
-    return dry ? true : await inTransaction(c, observationStatements(m), '@obs');
+    const [mains] = await c.query('SELECT id FROM imd_advisory_main WHERE station_id = ? AND bulletin_no = ? AND DATE(advisory_date) = ?', [b.station_id, b.bulletin_no, b.advisory_date]);
+    if (mains.length !== 1) return null;
+    const id = mains[0].id, old = {};
+    for (const t of CHILD) old[t] = (await c.query(`SELECT COUNT(*) AS n FROM \`${t}\` WHERE advisory_main_id = ?`, [id]))[0][0].n;
+    if (m.obs) old.weather_observation = (await c.query('SELECT COUNT(*) AS n FROM weather_observation WHERE station_id = ? AND observation_issue_date = ? AND observation_date = ?', [b.station_id, b.advisory_date, m.obs.row.observation_date]))[0][0].n;
+    if (!dry) await inTransaction(c, replaceStatements(m, id), '@main');
+    return { id, old };
   } finally { await c.end(); }
 }
 
@@ -62,4 +67,4 @@ async function insert(m) {
     return await inTransaction(c, buildStatements(m), '@main');
   } finally { await c.end(); }
 }
-module.exports = { hasDb, getLookups, refreshCache, checkExisting, insert, addObservation };
+module.exports = { hasDb, getLookups, refreshCache, checkExisting, insert, replace };

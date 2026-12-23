@@ -1,6 +1,7 @@
 'use strict';
 // node index.js          pdf_path.txt wali PDF padhkar database mein insert karta hai
 // node index.js --check  sirf padhkar batata hai, insert nahi karta
+// Bulletin pehle se ho to uska purana data PDF ke data se badal jata hai (override)
 const fs = require('fs'), path = require('path');
 const cfg = require('./config'), agromet = require('./src');
 const PATH_FILE = path.join(__dirname, 'pdf_path.txt');
@@ -36,10 +37,12 @@ function explain(e) {
       const b = r.bulletin;
       console.log(`  Bulletin ${b.bulletin_no}, ${b.advisory_date}, ${b.station_name || 'station ?'}`);
       r.warnings.forEach(w => console.log(`  Warning: ${w}`));
-      if (r.duplicate) {            // bulletin pehle se hai: sirf chhooti hui weather_observation row jodein
-        const id = await agromet.addObservation(r, check);
-        if (id) {
-          console.log(`  Bulletin pehle se hai. weather_observation ki 1 row (${r.obs.from_date} se ${r.obs.to_date}) ${check ? 'jud sakti hai' : `JOD DI, advisory_main_id = ${id}`}`);
+      if (r.duplicate) {            // wahi bulletin pehle se hai: purana data hata kar PDF ka data
+        const x = await agromet.replace(r, check);
+        if (x) {
+          console.log(`  Bulletin pehle se hai (id ${x.id}). ${check ? 'Yeh data badlega:' : 'Data badal diya:'}`);
+          for (const [t, n] of Object.entries(x.old)) console.log(`  ${t.padEnd(30)} ${n} -> ${r.counts[t] ?? 0} rows`);
+          console.log(check ? '  THEEK HAI, override ho sakta hai' : `  OVERRIDE HO GAYA, imd_advisory_main.id = ${x.id}`);
           ok++; continue;
         }
       }

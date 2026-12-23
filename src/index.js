@@ -7,4 +7,4 @@ async function extract(buffer, opt) {
   const dup = await db.checkExisting(r.bulletin); if (dup) { r.duplicate = !r.errors.length; r.errors.push(dup); }
   return r;
 }
-module.exports = { extract, insert: db.insert, addObservation: db.addObservation, toSqlFile, hasDb: db.hasDb, getLookups: db.getLookups, refreshCache: db.refreshCache };
+module.exports = { extract, insert: db.insert, replace: db.replace, toSqlFile, hasDb: db.hasDb, getLookups: db.getLookups, refreshCache: db.refreshCache };

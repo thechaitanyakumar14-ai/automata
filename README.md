@@ -40,6 +40,7 @@ imd_advisory_main, imd_advisory_detail (language_id 1 Hindi, 2 English), weather
 weather_observation: PDF mein roz ki value nahi, sirf range hoti hai, isliye ek PDF = ek row. observation_date = avadhi ki aakhri date.
 max_temperature, relative_humidity_1, wind_speed = range ki sabse badi value; min_temperature, relative_humidity_2 = sabse chhoti.
 Avadhi (from_date, to_date) imd_advisory_main mein hai: wahi dates mili to wahi id, warna nayi row (bulletin_no NULL).
-Pehle se insert ho chuki PDF dobara chalane par sirf chhooti hui weather_observation row judti hai.
+
+Override: `node index.js` par wahi bulletin (station + number + date) pehle se ho to uska purana data hat kar PDF ka data aata hai, id wahi rehti hai. DB mein haath se kiye badlav bhi hat jate hain. `cli.js` aur upload screen override nahi karte.
 
 `optional-bulletin-key.sql`: sirf tab, jab bulletin number har saal dobara 1 se shuru hota ho.
