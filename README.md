@@ -1,0 +1,37 @@
+# Agromet PDF Import
+
+PDF upload karo, data nikalta hai, IDs helper tables se milti hain, aur aapki tables mein insert hota hai.
+Internet nahi chahiye. Node.js 18 ya naya chahiye. Zip mein `node_modules` saath hai; server par internet na ho to zip hi le jayein.
+
+## Shuru karein
+0. GitHub se liya ho to pehle `npm install` chalayein.
+1. `config.example.js` ko `config.js` naam se copy karein aur database host, user, password bharein.
+2. `pdf_path.txt` banayein aur usmein PDF ka path likhein.
+3. `node index.js --check` : sirf jaanch, insert nahi.
+4. `node index.js` : database mein insert.
+
+Upload screen chahiye to `node server.js`, phir http://localhost:4100
+
+## Bahut saari PDF / poora automatic
+    node cli.js sql <folder>       har PDF ki SQL file (output/)
+    node cli.js insert <folder>    sab PDF insert
+    node cli.js watch <folder>     folder mein PDF daalte hi insert, phir done/ ya failed/ mein
+    node cli.js refresh            helper tables badalne par lookups.json update (sirf bina-DB mode ke liye)
+
+`insert` aur `watch` bina preview ke insert karte hain. Error ho to kuch insert nahi hota; chetavni (warning) par insert ho jata hai.
+
+## Backend se jodna
+    const agromet = require('./agromet/src');
+    const result = await agromet.extract(pdfBuffer);   // preview, errors, warnings
+    const id = await agromet.insert(result);           // ek hi transaction
+
+## config.js ke options
+- `cropAlias`, `stageAlias`: PDF ka naam helper table se match na ho to yahan jodein
+- `stagePick`: "Sowing/Vegetative" mein pehli (`first`) ya aakhri (`last`) stage
+- `cloudUnit`: `percent` (PDF jaisa) ya `okta` (0-8)
+
+## Kya insert hota hai
+imd_advisory_main, imd_advisory_detail (language_id 1 Hindi, 2 English), weather_forecast, weather_forecast_summary, weather_observation_summary.
+weather_observation nahi bharta, kyunki PDF mein roz ki values nahi hoti.
+
+`optional-bulletin-key.sql`: sirf tab, jab bulletin number har saal dobara 1 se shuru hota ho.

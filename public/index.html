@@ -1,0 +1,38 @@
+<!DOCTYPE html><html lang="hi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Agromet PDF Import</title>
+<style>
+:root{--g:#22613a;--line:#d9ded7;--bg:#f6f7f4;--ink:#1e2720;--mut:#5d6a60}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI","Nirmala UI","Noto Sans Devanagari",system-ui,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:28px 20px 80px}h1{font-size:22px;margin:0 0 2px}.mut{color:var(--mut)}
+#drop{display:block;margin:20px 0;padding:32px;border:2px dashed #9db3a2;border-radius:10px;background:#fff;text-align:center;cursor:pointer}#drop.on,#drop:focus-within{border-color:var(--g);background:#eef5ef}
+#drop input{position:absolute;opacity:0;width:1px;height:1px}
+.file{background:#fff;border:1px solid var(--line);border-radius:10px;margin:16px 0;padding:18px 20px}.top{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap}h2{font-size:17px;margin:0;overflow-wrap:anywhere}
+button{font:inherit;padding:8px 16px;border-radius:7px;border:1px solid var(--g);background:#fff;color:var(--g);cursor:pointer}button.p{background:var(--g);color:#fff}button:disabled{opacity:.45;cursor:default}
+.err,.warn,.ok{padding:10px 14px;border-radius:7px;margin:12px 0;white-space:pre-line}.err{background:#fbe9e7;color:#8c1d12}.warn{background:#fdf5df;color:#654a00}.ok{background:#e4f2e7;color:#17502c}
+.warn ul{margin:4px 0 0;padding-left:20px}.scroll{overflow:auto;max-height:460px;border:1px solid var(--line);border-radius:7px;margin-top:8px}table{border-collapse:collapse;width:100%;font-size:13.5px}th,td{padding:7px 10px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}th{position:sticky;top:0;background:#edf1ea}td.t{min-width:280px}
+summary{cursor:pointer;margin-top:14px;font-weight:600}select{font:inherit;padding:6px;max-width:100%}
+</style></head><body><main><h1>Agromet PDF Import</h1><div class="mut" id="db">...</div>
+<label id="drop"><input type="file" accept="application/pdf" multiple><b>PDF yahan chhodein ya click karke chunein</b><br><span class="mut">Ek saath kai PDF de sakte hain</span></label><div id="list"></div></main>
+<script>
+let info={stations:[]};const $=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k.filter(x=>x!=null));return e};
+const post=async(a,f,st)=>{const r=await fetch('/api/'+a+(st?'?station='+st:''),{method:'POST',headers:{'X-Agromet':'1','Content-Type':'application/pdf'},body:f});const j=await r.json();if(!r.ok)throw Error(j.error);return j};
+const ready=fetch('/api/info').then(r=>r.json()).then(i=>{info=i;db.textContent=i.db?'Database juda hai':'Database nahi juda hai. SQL file download kar sakte hain; seedha insert ke liye config.js bharein.'}).catch(()=>{db.textContent='Database se connection nahi ho paya. config.js jaanchein.'});
+const table=(head,rows)=>$('div',{className:'scroll'},$('table',{},$('thead',{},$('tr',{},...head.map(h=>$('th',{textContent:h})))),$('tbody',{},...rows.map(r=>$('tr',{},...r.map(c=>$('td',{textContent:c??'',className:String(c??'').length>60?'t':''})))))));
+const sect=(t,n,...k)=>$('details',{},$('summary',{textContent:`${t} (${n} rows)`}),...k);
+async function show(f,box,st){await ready;box.replaceChildren($('h2',{textContent:f.name}),$('p',{className:'mut',textContent:'PDF padh raha hoon...'}));
+ let r;try{r=await post('extract',f,st)}catch(e){box.replaceChildren($('h2',{textContent:f.name}),$('div',{className:'err',textContent:e.message}));return}
+ const b=r.bulletin,bad=r.errors.length>0,msg=$('div');
+ const ins=$('button',{className:'p',textContent:'Database mein insert karein',disabled:bad||!info.db}),sql=$('button',{textContent:'SQL file download',disabled:bad});
+ ins.onclick=async()=>{ins.disabled=true;msg.className='';msg.textContent='Insert ho raha hai...';try{const x=await post('insert',f,st);msg.className='ok';msg.textContent='Insert ho gaya. imd_advisory_main.id = '+x.id}catch(e){msg.className='err';msg.textContent=e.message;ins.disabled=false}};
+ sql.onclick=async()=>{try{const x=await post('sql',f,st);const a=$('a',{href:URL.createObjectURL(new Blob([x.sql],{type:'text/plain'})),download:f.name.replace(/\.pdf$/i,'')+'.sql'});a.click()}catch(e){msg.className='err';msg.textContent=e.message}};
+ let pick=null;if(!b.station_id||st){pick=$('select',{},$('option',{value:'',textContent:'Station chunein'}),...info.stations.map(s=>$('option',{value:s.id,textContent:s.station_name,selected:s.id==st})));pick.onchange=()=>show(f,box,pick.value)}
+ box.replaceChildren($('div',{className:'top'},$('div',{},$('h2',{textContent:f.name}),$('div',{className:'mut',textContent:`Bulletin ${b.bulletin_no??'?'} | ${b.advisory_date??'?'} | Forecast ${b.from_date??'?'} se ${b.to_date??'?'}`}),$('div',{className:'mut',textContent:b.station_name||''}),pick),$('div',{},sql,' ',ins)),msg,
+  bad?$('div',{className:'err',textContent:r.errors.join('\n')}):null??'',
+  r.warnings.length?$('div',{className:'warn'},'Ek baar dekh lein:',$('ul',{},...r.warnings.map(w=>$('li',{textContent:w})))):'',
+  sect('Advisory',r.counts.imd_advisory_detail,table(['District','Type','Cat','Crop','Stage','Hindi (language_id 1)','English (language_id 2)'],r.details.map(d=>[d.district,d.advisory_type_id,d.cat_id,d.crop_id,d.crop_stage_id,d.hi,d.en]))),
+  sect('Forecast',r.forecast.length,table(['District','Date','Rain','Max','Min','Cloud','RH1','RH2','Wind','Dir'],r.forecast.map(d=>[d.district,d.forecast_date,d.rainfall,d.max_temperature,d.min_temperature,d.cloud_amount,d.relative_humidity_1,d.relative_humidity_2,d.wind_speed,d.wind_direction]))),
+  sect('Forecast summary',r.summaries.length,table(['District','Hindi','English'],r.summaries.map(d=>[d.district,d.hi,d.en]))),
+  sect('Pichhle hafte ki summary',r.counts.weather_observation_summary,table(['Hindi','English'],[[r.observation.hi,r.observation.en]])))}
+const add=async fs=>{for(const f of fs){const b=$('section',{className:'file'});list.prepend(b);await show(f,b)}};
+const inp=document.querySelector('input');inp.onchange=()=>{const f=[...inp.files];inp.value='';add(f)};
+const d=document.getElementById('drop');d.ondragover=e=>{e.preventDefault();d.className='on'};d.ondragleave=()=>d.className='';d.ondrop=e=>{e.preventDefault();d.className='';add([...e.dataTransfer.files].filter(f=>/\.pdf$/i.test(f.name)))};
+</script></body></html>

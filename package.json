@@ -1,0 +1,17 @@
+{
+  "name": "agromet-pdf-import",
+  "version": "1.0.0",
+  "description": "",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "mysql2": "^3.27.0",
+    "pdfjs-dist": "^3.11.174"
+  },
+  "private": true
+}

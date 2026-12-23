@@ -1,0 +1,7 @@
+# config.js mein database password hai: ise kabhi commit na karein
+config.js
+.env
+node_modules/
+output/
+pdf_path.txt
+*.pdf
