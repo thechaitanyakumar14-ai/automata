@@ -76,6 +76,31 @@ function parseForecast(pages, sec) {
   return [];
 }
 
+// "Weather recorded from ... to ..." table: label | value or range
+function parseObsRange(pages, flat, sec) {
+  const o = {}, fail = (l, v) => sec.issues.push(`Observation "${l}": value "${v}" padhi nahi ja saki`);
+  const N = '(\\d+(?:\\.\\d+)?)', R = new RegExp(`${N}(?:\\s*[-–—]\\s*${N})?`, 'g');
+  for (const r of cellRows(pages[0])) {
+    if (r.cells.some(c => /(Day|दिवस|दिन)\s*-?\s*\d/i.test(c.text))) break;     // forecast table starts
+    if (r.cells.length !== 2) continue;
+    const [label, val] = r.cells.map(c => c.text);
+    const key = (PARAMS.find(([, re]) => re.test(label)) || [])[0];
+    if (!key || key === 'cloud' || o[key]) continue;
+    const v = [...val.matchAll(R)].map(m => [+m[1], m[2] === undefined ? +m[1] : +m[2]]);
+    if (key === 'humidity') { if (v.length === 2) [o.rh1, o.rh2] = v; else fail(label, val); }
+    else if (v.length === 1 && !(key === 'rainfall' && v[0][0] !== v[0][1])) o[key] = v[0]; else fail(label, val);
+  }
+  if (!Object.keys(o).length) return null;
+  const m = flat.match(/Weather recorded from\s*(\d{1,2})\s*([A-Za-z]+)\s*,?\s*(\d{4})?\s*to\s*(\d{1,2})\s*([A-Za-z]+)\s*,?\s*(\d{4})/i)
+    || flat.match(/बुलेटिन\s*\(\s*(\d{1,2})\s*([^\s\d]+)\s*(\d{4})?\s*से\s*(\d{1,2})\s*([^\s\d]+)\s*(\d{4})\s*\)/);
+  if (m) {
+    const m1 = month(m[2]), m2 = month(m[5]);
+    o.to = iso(m[6], m2, m[4]); o.from = iso(m[3] || (m1 > m2 ? m[6] - 1 : m[6]), m1, m[1]);
+  }
+  if (!o.from || !o.to) sec.issues.push('Observation ki from/to date nahi mili');
+  return o;
+}
+
 function parseCrops(pages) {
   const crops = []; let cols = null;
   for (const p of pages) {
@@ -123,6 +148,7 @@ function parseSection(pages, join) {
   sec.obsSummary = text('obs_summary'); sec.forecastSummary = text('forecast_summary');
   for (const k of ['general', 'message', 'warning', 'agromet', 'fruit', 'animal']) sec[k] = para(text(k));
   sec.crops = parseCrops(pages);
+  sec.obsRange = parseObsRange(pages, flat, sec);
   return sec;
 }
 

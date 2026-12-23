@@ -1,6 +1,6 @@
 'use strict';
 const fs = require('fs'), path = require('path');
-const cfg = require('../config'), { buildStatements } = require('./sql');
+const cfg = require('../config'), { buildStatements, observationStatements } = require('./sql');
 const CACHE = path.join(__dirname, '..', 'lookups.json');
 const hasDb = () => !!(cfg.db.user && cfg.db.password);
 const connect = () => require('mysql2/promise').createConnection({ ...cfg.db, charset: 'utf8mb4', dateStrings: true, connectTimeout: 10000 });
@@ -33,17 +33,33 @@ async function existing(c, b) {
 }
 async function checkExisting(b) { if (!hasDb() || !b.station_id) return null; const c = await connect(); try { return await existing(c, b); } finally { await c.end(); } }
 
+const hasObs = async (c, b) => (await c.query('SELECT id FROM weather_observation WHERE station_id = ? AND observation_issue_date = ? LIMIT 1', [b.station_id, b.advisory_date]))[0].length > 0;
+async function inTransaction(c, statements, idVar) {
+  await c.beginTransaction();
+  try {
+    for (const [q, p] of statements) await c.query(q, p);
+    const [[{ id }]] = await c.query(`SELECT ${idVar} AS id`);
+    await c.commit(); return Number(id);
+  } catch (e) { await c.rollback(); throw e; }
+}
+
+// Pehle se insert ho chuke bulletin mein sirf weather_observation ki row jodta hai. false = pehle se hai / kuch karna nahi
+async function addObservation(m, dry) {
+  if (!m.obs || !m.bulletin.station_id) return false;
+  const c = await connect();
+  try {
+    if (await hasObs(c, m.bulletin)) return false;
+    return dry ? true : await inTransaction(c, observationStatements(m), '@obs');
+  } finally { await c.end(); }
+}
+
 async function insert(m) {
   if (m.errors.length) throw new Error(m.errors.join('\n'));
   const c = await connect();
   try {
     const dup = await existing(c, m.bulletin); if (dup) throw Object.assign(new Error(dup), { duplicate: true });
-    await c.beginTransaction();
-    try {
-      for (const [q, p] of buildStatements(m)) await c.query(q, p);
-      const [[{ id }]] = await c.query('SELECT @main AS id');
-      await c.commit(); return Number(id);
-    } catch (e) { await c.rollback(); throw e; }
+    if (m.obs && await hasObs(c, m.bulletin)) { m = { ...m, obs: null }; }   // us date ka observation pehle se hai: use na chhuein
+    return await inTransaction(c, buildStatements(m), '@main');
   } finally { await c.end(); }
 }
-module.exports = { hasDb, getLookups, refreshCache, checkExisting, insert };
+module.exports = { hasDb, getLookups, refreshCache, checkExisting, insert, addObservation };

@@ -31,7 +31,11 @@ Upload screen chahiye to `node server.js`, phir http://localhost:4100
 - `cloudUnit`: `percent` (PDF jaisa) ya `okta` (0-8)
 
 ## Kya insert hota hai
-imd_advisory_main, imd_advisory_detail (language_id 1 Hindi, 2 English), weather_forecast, weather_forecast_summary, weather_observation_summary.
-weather_observation nahi bharta, kyunki PDF mein roz ki values nahi hoti.
+imd_advisory_main, imd_advisory_detail (language_id 1 Hindi, 2 English), weather_forecast, weather_forecast_summary, weather_observation_summary, weather_observation.
+
+weather_observation: PDF mein roz ki value nahi, sirf range hoti hai, isliye ek PDF = ek row. observation_date = avadhi ki aakhri date.
+max_temperature, relative_humidity_1, wind_speed = range ki sabse badi value; min_temperature, relative_humidity_2 = sabse chhoti.
+Avadhi (from_date, to_date) imd_advisory_main mein hai: wahi dates mili to wahi id, warna nayi row (bulletin_no NULL).
+Pehle se insert ho chuki PDF dobara chalane par sirf chhooti hui weather_observation row judti hai.
 
 `optional-bulletin-key.sql`: sirf tab, jab bulletin number har saal dobara 1 se shuru hota ho.

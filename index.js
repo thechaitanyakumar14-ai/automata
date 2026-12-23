@@ -36,12 +36,19 @@ function explain(e) {
       const b = r.bulletin;
       console.log(`  Bulletin ${b.bulletin_no}, ${b.advisory_date}, ${b.station_name || 'station ?'}`);
       r.warnings.forEach(w => console.log(`  Warning: ${w}`));
+      if (r.duplicate) {            // bulletin pehle se hai: sirf chhooti hui weather_observation row jodein
+        const id = await agromet.addObservation(r, check);
+        if (id) {
+          console.log(`  Bulletin pehle se hai. weather_observation ki 1 row (${r.obs.from_date} se ${r.obs.to_date}) ${check ? 'jud sakti hai' : `JOD DI, advisory_main_id = ${id}`}`);
+          ok++; continue;
+        }
+      }
       if (r.errors.length) throw new Error(r.errors.join('\n         '));
       const id = check ? null : await agromet.insert(r);
       for (const [t, n] of Object.entries(r.counts)) console.log(`  ${t.padEnd(30)} ${n} rows`);
       console.log(check ? '  THEEK HAI, insert ho sakta hai' : `  INSERT HO GAYA, imd_advisory_main.id = ${id}`);
       ok++;
-    } catch (e) { console.log(`  ERROR: ${explain(e)}\n  Is PDF ka kuch bhi insert nahi hua.`); }
+    } catch (e) { console.log(`  ERROR: ${explain(e)}\n  Is baar is PDF ka kuch bhi insert nahi hua.`); }
   }
   console.log(`\n${ok} / ${files.length} PDF safal`);
   if (ok < files.length) process.exitCode = 1;

@@ -5,8 +5,20 @@ const ins = (t, o, raw = {}) => {
   const k = Object.keys(o), r = Object.keys(raw);
   return [`INSERT INTO \`${t}\` (${[...k, ...r].map(c => `\`${c}\``).join(', ')}) VALUES (${[...k.map(() => '?'), ...r.map(c => raw[c])].join(', ')})`, Object.values(o)];
 };
+// weather_observation: observation ki date range imd_advisory_main mein dhoondho, na mile to nayi row banao, uski id lagao.
+// Nayi row ka bulletin_no NULL hai, kyunki (station_id, bulletin_no) unique hai aur bulletin number advisory wali row ke paas hai.
+function observationStatements(m) {
+  const b = m.bulletin, o = m.obs;
+  return [
+    ['SET @obs = (SELECT `id` FROM `imd_advisory_main` WHERE `station_id` = ? AND `from_date` = ? AND `to_date` = ? ORDER BY `bulletin_no` IS NULL DESC, `id` LIMIT 1)', [b.station_id, o.from_date, o.to_date]],
+    ['INSERT INTO `imd_advisory_main` (`advisory_date`, `from_date`, `to_date`, `station_id`, `create_datetime`) SELECT ?, ?, ?, ?, NOW() FROM DUAL WHERE @obs IS NULL', [b.advisory_date, o.from_date, o.to_date, b.station_id]],
+    ['SET @obs = COALESCE(@obs, LAST_INSERT_ID())', []],
+    ['UPDATE `imd_advisory_main` SET `advisory_main_id` = @obs WHERE `id` = @obs AND `advisory_main_id` IS NULL', []],
+    ins('weather_observation', { station_id: b.station_id, observation_issue_date: b.advisory_date, ...o.row }, { advisory_main_id: '@obs' }),
+  ];
+}
 function buildStatements(m) {
-  const b = m.bulletin, st = [], main = { advisory_main_id: '@main' };
+  const b = m.bulletin, st = m.obs ? observationStatements(m) : [], main = { advisory_main_id: '@main' };
   st.push(ins('imd_advisory_main', { advisory_date: b.advisory_date, from_date: b.from_date, to_date: b.to_date, station_id: b.station_id, bulletin_no: b.bulletin_no }, { create_datetime: 'NOW()' }));
   st.push(['SET @main = LAST_INSERT_ID()', []], ['UPDATE `imd_advisory_main` SET `advisory_main_id` = @main WHERE `id` = @main', []]);
   for (const d of m.details) {
@@ -27,4 +39,4 @@ function toSqlFile(m) {
   return [`-- Bulletin No. ${b.bulletin_no}, ${b.advisory_date}, station_id ${b.station_id}`, ...Object.entries(m.counts).map(([t, n]) => `-- ${t}: ${n}`),
     'SET NAMES utf8mb4;', 'START TRANSACTION;', ...buildStatements(m).map(([q, p]) => format(q, p) + ';'), 'COMMIT;', ''].join('\n');
 }
-module.exports = { buildStatements, toSqlFile };
+module.exports = { buildStatements, observationStatements, toSqlFile };

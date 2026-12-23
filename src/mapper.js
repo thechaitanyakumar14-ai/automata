@@ -133,7 +133,14 @@ function mapToRows(pdf, L, opt = {}) {
   }
   const en = S.find(s => s.lang === 'en' && s.obsSummary), hi = S.find(s => s.lang === 'hi' && s.obsSummary);
   const observation = { en: en?.obsSummary || null, hi: hi?.obsSummary || null };
-  return { bulletin, details, forecast, summaries, observation, errors, warnings, pageCount: pdf.pageCount,
-    counts: { imd_advisory_main: 1, imd_advisory_detail: details.reduce((n, d) => n + !!d.en + !!d.hi, 0), weather_forecast: forecast.length, weather_forecast_summary: summaries.length, weather_observation_summary: observation.en || observation.hi ? 1 : 0 } };
+  const o = (S.find(s => s.lang === 'en' && s.obsRange) || S.find(s => s.obsRange))?.obsRange;
+  // PDF mein sirf range hai: is avadhi ka sabse zyada max temp / subah humidity / wind, sabse kam min temp / dopahar humidity
+  const lo = k => o[k]?.[0] ?? null, up = k => o[k]?.[1] ?? null;
+  const obs = o && o.from && o.to ? { from_date: o.from, to_date: o.to, row: { observation_date: o.to, max_temperature: up('tmax'), min_temperature: lo('tmin'),
+    rainfall: lo('rainfall'), relative_humidity_1: up('rh1'), relative_humidity_2: lo('rh2'), wind_speed: up('wind') } } : null;
+  if (!o) warnings.push('Pichhle hafte ki observation table nahi mili');
+  else if (!obs) warnings.push('Observation ki from/to date nahi mili, weather_observation mein row nahi jayegi');
+  return { bulletin, details, forecast, summaries, observation, obs, errors, warnings, pageCount: pdf.pageCount,
+    counts: { imd_advisory_main: 1, imd_advisory_detail: details.reduce((n, d) => n + !!d.en + !!d.hi, 0), weather_forecast: forecast.length, weather_forecast_summary: summaries.length, weather_observation_summary: observation.en || observation.hi ? 1 : 0, weather_observation: obs ? 1 : 0 } };
 }
 module.exports = { mapToRows, findCrop, findDistrict, findStage };

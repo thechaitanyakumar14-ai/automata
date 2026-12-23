@@ -31,7 +31,8 @@ async function show(f,box,st){await ready;box.replaceChildren($('h2',{textConten
   sect('Advisory',r.counts.imd_advisory_detail,table(['District','Type','Cat','Crop','Stage','Hindi (language_id 1)','English (language_id 2)'],r.details.map(d=>[d.district,d.advisory_type_id,d.cat_id,d.crop_id,d.crop_stage_id,d.hi,d.en]))),
   sect('Forecast',r.forecast.length,table(['District','Date','Rain','Max','Min','Cloud','RH1','RH2','Wind','Dir'],r.forecast.map(d=>[d.district,d.forecast_date,d.rainfall,d.max_temperature,d.min_temperature,d.cloud_amount,d.relative_humidity_1,d.relative_humidity_2,d.wind_speed,d.wind_direction]))),
   sect('Forecast summary',r.summaries.length,table(['District','Hindi','English'],r.summaries.map(d=>[d.district,d.hi,d.en]))),
-  sect('Pichhle hafte ki summary',r.counts.weather_observation_summary,table(['Hindi','English'],[[r.observation.hi,r.observation.en]])))}
+  sect('Pichhle hafte ki summary',r.counts.weather_observation_summary,table(['Hindi','English'],[[r.observation.hi,r.observation.en]])),
+  r.obs?sect('weather_observation',1,table(['from_date','to_date',...Object.keys(r.obs.row)],[[r.obs.from_date,r.obs.to_date,...Object.values(r.obs.row)]])):'')}
 const add=async fs=>{for(const f of fs){const b=$('section',{className:'file'});list.prepend(b);await show(f,b)}};
 const inp=document.querySelector('input');inp.onchange=()=>{const f=[...inp.files];inp.value='';add(f)};
 const d=document.getElementById('drop');d.ondragover=e=>{e.preventDefault();d.className='on'};d.ondragleave=()=>d.className='';d.ondrop=e=>{e.preventDefault();d.className='';add([...e.dataTransfer.files].filter(f=>/\.pdf$/i.test(f.name)))};
