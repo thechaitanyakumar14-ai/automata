@@ -47,10 +47,13 @@ function findCrop(name, L) {           // -> [{crop_id, cat_id}] or []
   const hit = L.crops.filter(c => ids.includes(c.crop_id));
   if (hit.length) return hit.map(c => ({ crop_id: c.crop_id, cat_id: c.crop_group_id }));
   const g = [...L.groups, ...L.groupNames].find(g => same(name, g.name) || same(String(name).replace(/\s*(crops?|फसल\S*)$/i, ''), g.name));
-  return g ? [{ crop_id: null, cat_id: g.crop_group_id, group: true }] : [];
+  if (g) return [{ crop_id: null, cat_id: g.crop_group_id, group: true }];
+  return GROUP_WORDS.filter(([id, re]) => re.test(name) && L.groups.some(g => g.crop_group_id === id)).map(([id]) => ({ crop_id: null, cat_id: id }));
 }
 // चना m_crop mein do baar hai (18 Gram, 1148 Chickpea): English PDF ki tarah 1148
 const CROPS = { चना: { crop: 1148 } };
+// "Pulses & Oilseeds Crops", "दलहन एंव तिलहन फसलें" jaise samuh ke naam, kisi bhi spelling mein
+const GROUP_WORDS = [[4, /oil\s*seeds?|तिलहन/i], [5, /pulses?|दलहन/i], [10, /millets?|लघु\s*धान्य/i]];
 const STAGES = { 'पकने की': 7, 'परिपक्व': 7 };
 function findStage(text, L) {
   const parts = String(text || '').split(/[/,]| and | एवं /).map(s => s.replace(/stages?|अवस्था/gi, '').trim()).filter(Boolean);
@@ -73,7 +76,8 @@ function mapToRows(pdf, L, opt = {}) {
     const u = uniq(f);
     if (!u.length) errors.push(`PDF mein ${n} nahi mila`); else if (u.length > 1) errors.push(`PDF ke andar ${n} alag-alag hai: ${u.join(', ')}`);
   }
-  const station = opt.stationId ? L.stations.find(s => s.id === +opt.stationId) : findStation(first, L);
+  const detected = findStation(first, L);
+  const station = opt.stationId ? L.stations.find(s => s.id === +opt.stationId) : detected;
   if (!station) errors.push('Station pehchana nahi gaya. Station chunein (ya weather_station mein jodein).');
 
   for (const s of S) for (const f of s.fatal || []) errors.push(`${s.district}: ${f}`);
@@ -163,7 +167,7 @@ function mapToRows(pdf, L, opt = {}) {
     rainfall: lo('rainfall'), relative_humidity_1: up('rh1'), relative_humidity_2: lo('rh2'), wind_speed: up('wind'), ...(o.evaporation != null ? { evaporation: o.evaporation } : {}) } } : null;
   if (!o) warnings.push('Pichhle hafte ki observation table nahi mili');
   else if (!obs) warnings.push('Observation ki from/to date nahi mili, weather_observation mein row nahi jayegi');
-  return { bulletin, details, forecast, summaries, observation, obs, errors, warnings, pageCount: pdf.pageCount,
+  return { detected: detected && { id: detected.id, name: detected.station_name }, bulletin, details, forecast, summaries, observation, obs, errors, warnings, pageCount: pdf.pageCount,
     counts: { imd_advisory_main: 1, imd_advisory_detail: details.reduce((n, d) => n + !!d.en + !!d.hi, 0), weather_forecast: forecast.length, weather_forecast_summary: summaries.length, weather_observation_summary: observation.en || observation.hi ? 1 : 0, weather_observation: obs ? 1 : 0 } };
 }
 module.exports = { mapToRows, findCrop, findDistrict, findStage };

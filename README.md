@@ -10,6 +10,8 @@ Internet nahi chahiye. Node.js 18 ya naya chahiye. Zip mein `node_modules` saath
 3. `node index.js --check` : sirf jaanch, insert nahi.
 4. `node index.js` : database mein insert.
 
+Chalane par station ki list aati hai: ID likhein, usi station par data jayega. 0 = PDF se apne aap. List ke bina: `node index.js --station=9` ya `--station=auto`.
+
 Upload screen chahiye to `node server.js`, phir http://localhost:4100
 
 ## Bahut saari PDF / poora automatic

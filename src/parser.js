@@ -105,11 +105,19 @@ function parseObsRange(pages, flat, sec) {
 function parseCrops(pages) {
   const crops = []; let cols = null;
   for (const p of pages) {
-    for (const r of cellRows(p)) {
-      const t = r.cells.map(c => c.text);
-      if (/^(Crop|फसल)/i.test(t[0] || '') && r.cells.length >= 4) { cols = r.cells.slice(0, 4).map(c => [c.x0, c.x1]); continue; }
-      if (!cols) continue;
-      const v = cols.map(([a, b]) => { const c = r.cells.find(c => Math.abs(c.x0 - a) < 6 && Math.abs(c.x1 - b) < 6); return c ? c.text : ''; });
+    const head = cellRows(p).find(r => /^(Crop|फसल)/i.test(r.cells[0].text) && r.cells.length >= 4);
+    if (head) cols = head.cells.slice(0, 4).map(c => [c.x0, c.x1]);
+    if (!cols) continue;
+    const at = c => cols.findIndex(([a, b]) => Math.abs(c.x0 - a) < 6 && Math.abs(c.x1 - b) < 6);
+    const cells = p.cells.filter(c => at(c) >= 0 && (!head || c.y1 <= head.y0 + 4)).sort((a, b) => b.y1 - a.y1);
+    // One table row = the height of its crop-name cell. Other cells of that row may be split into parts (stage cell with an empty half).
+    const names = cells.filter(c => at(c) === 0), rows = [];
+    for (const c of cells) {
+      const mid = (c.y0 + c.y1) / 2, n = names.find(n => mid <= n.y1 + 2 && mid >= n.y0 - 2), top = n ? n.y1 : c.y1;
+      let r = rows.find(r => Math.abs(r.top - top) < 3); if (!r) rows.push(r = { top, v: ['', '', '', ''] });
+      r.v[at(c)] = `${r.v[at(c)]} ${c.text}`.trim();
+    }
+    for (const { v } of rows.sort((a, b) => b.top - a.top)) {
       if (!v.some(Boolean)) continue;
       const last = crops[crops.length - 1];
       if (!v[0] && last) {              // row continued from the previous page
