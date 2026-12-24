@@ -36,6 +36,10 @@ Upload screen chahiye to `node server.js`, phir http://localhost:4100
 - **Jagdalpur**: "Bulletin No. 98", Hindi (Kruti Dev) + English
 - **Raipur (Mausam CG)**: "वर्ष: 34 क्रमांक: 93 दिनांक 21.11.2025", sirf Hindi. क्रमांक = bulletin_no. Shuru ke panno se sirf pichhle dinon ka mausam (ausat) liya jata hai, baaki zile wale panno se.
 
+- **Raipur Data Centre**: "Daily Weather Data of June-2026", roz ka mausam, ek line = ek din. Chalane par table puchta hai (`--table=weather_forecast` ya `--table=weather_observation`). Wahi din pehle se ho to usi row ko badalta hai. Issue date nayi rows mein agle mahine ki 1 tareekh.
+
+  Scan (photo) wali yahi PDF bhi chalti hai: OCR project mein hi hai (`vendor/tesseract`, internet nahi chahiye). Chitthi wala panna apne aap chhoot jata hai. Padhi gayi table screen par aati hai; jo value saaf na ho us par `*` lagta hai aur insert se pehle poocha jata hai. Scan ki hui advisory (Hindi text) nahi padhi jati.
+
 ## Kya insert hota hai
 imd_advisory_main, imd_advisory_detail (language_id 1 Hindi, 2 English), weather_forecast, weather_forecast_summary, weather_observation_summary, weather_observation.
 

@@ -37,7 +37,7 @@ const BUL = '\u0001';
 function linesOf(items) {
   const lines = [], maxH = Math.max(0, ...items.map(i => i.h));
   // the raised "0"/"o" of a degree sign is placed last, onto the line just below it
-  const deg = i => i.h < maxH * 0.8 && /^([0oO]|st|nd|rd|th)$/.test(i.str.trim());
+  const deg = i => i.h < maxH * 0.8 && (i.kruti ? /^0$/ : /^([0oO]|st|nd|rd|th)$/).test(i.str.trim());
   for (const it of [...items].sort((a, b) => deg(a) - deg(b) || b.y - a.y || a.x - b.x)) {
     const tol = Math.max(3, it.h * 0.45);
     const l = deg(it) ? lines.filter(l => it.y >= l.y - 1 && it.y - l.y < l.h * 0.75).sort((a, b) => b.y - a.y)[0] || lines.find(l => Math.abs(l.y - it.y) <= tol)
@@ -146,4 +146,18 @@ async function readPdf(buffer) {
   }
   return { pages, unknown, otherLegacy, chars, join: ls => render(ls.map(l => l.raw), new Set()) };
 }
-module.exports = { readPdf, BUL };
+// scan wali PDF: har panne ki sabse badi photo, ek ek karke. each(image, pageNo) true de to ruk jao
+async function eachScan(buffer, each) {
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(buffer), verbosity: 0, isEvalSupported: false, disableFontFace: true, useSystemFonts: false }).promise;
+  for (let n = 1; n <= doc.numPages; n++) {
+    const p = await doc.getPage(n), ops = await p.getOperatorList(), O = pdfjs.OPS, imgs = [];
+    for (const [i, f] of ops.fnArray.entries()) {
+      if (f === O.paintInlineImageXObject) imgs.push(ops.argsArray[i][0]);
+      if (f === O.paintImageXObject) { const id = ops.argsArray[i][0]; imgs.push(await new Promise(r => (id.startsWith('g_') ? p.commonObjs : p.objs).get(id, r))); }
+    }
+    const big = imgs.filter(m => m?.data && m.width * m.height > 5e5).sort((a, b) => b.width * b.height - a.width * a.height)[0];
+    if (big && await each(big, n)) return;
+    p.cleanup();
+  }
+}
+module.exports = { readPdf, eachScan, BUL };

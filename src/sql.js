@@ -32,9 +32,11 @@ function replaceStatements(m, id) {
   for (const t of CHILD) st.push([`DELETE FROM \`${t}\` WHERE \`advisory_main_id\` = @main`, []]);
   if (m.obs) {
     st.push(['DELETE FROM `weather_observation` WHERE `station_id` = ? AND `observation_issue_date` = ? AND `observation_date` = ?', [b.station_id, b.advisory_date, m.obs.row.observation_date]]);
+    if (b.printed_date) st.push(['DELETE FROM `weather_observation` WHERE `station_id` = ? AND `observation_issue_date` = ? AND `observation_date` = ?', [b.station_id, b.printed_date, m.obs.row.observation_date]]);
     st.push(...observationStatements(m));
+    if (b.printed_date) st.push(['UPDATE `imd_advisory_main` SET `advisory_date` = ? WHERE `id` = @obs AND `bulletin_no` IS NULL AND DATE(`advisory_date`) = ?', [b.advisory_date, b.printed_date]]);
   }
-  st.push(['UPDATE `imd_advisory_main` SET `advisory_main_id` = @main, `from_date` = ?, `to_date` = ? WHERE `id` = @main', [b.from_date, b.to_date]]);
+  st.push(['UPDATE `imd_advisory_main` SET `advisory_main_id` = @main, `bulletin_no` = ?, `advisory_date` = ?, `from_date` = ?, `to_date` = ? WHERE `id` = @main', [b.bulletin_no, b.advisory_date, b.from_date, b.to_date]]);
   return st.concat(childStatements(m));
 }
 

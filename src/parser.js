@@ -1,6 +1,6 @@
 'use strict';
 // PDF -> plain structured data. No database IDs here.
-const { readPdf, BUL } = require('./pdfText');
+const { eachScan, readPdf, BUL } = require('./pdfText');
 const mausamCG = require('./parserMausamCG');
 
 const MONTHS = [['jan','जन'],['feb','फर','फ़र'],['mar','मार्च'],['apr','अप्र'],['may','मई'],['jun','जून'],['jul','जुल'],['aug','अग'],['sep','सित'],['oct','अक्ट','अक्तू'],['nov','नव'],['dec','दिस','दिंस']];
@@ -67,7 +67,8 @@ function parseForecast(pages, sec) {
         v = (v || '').trim();
         const bad = () => sec.issues.push(`Forecast "${label}" Day ${i + 1}: value "${v}" padhi nahi ja saki`);
         if (key === 'humidity') { const m = v.match(/^(\d+(?:\.\d+)?)\s*[/-]\s*(\d+(?:\.\d+)?)$/); if (m) { out[i].rh1 = +m[1]; out[i].rh2 = +m[2]; } else bad(); }
-        else if (key === 'wind') { const m = v.match(/^(\d+(?:\.\d+)?)\s*[/ ]\s*([NSEW]{1,3})$/i); if (m) { out[i].wind = +m[1]; out[i].dir = m[2].toUpperCase(); } else bad(); }
+        else if (key === 'wind') { const m = v.match(/^(\d+(?:\.\d+)?)\s*[/ ]?\s*([NSEW]{1,3})$/i); if (m) { out[i].wind = +m[1]; out[i].dir = m[2].toUpperCase(); }
+          else if (/^\d+(\.\d+)?\s*\/\s*0$/.test(v)) { out[i].wind = parseFloat(v); sec.issues.push(`Hawa Day ${i + 1}: PDF mein "${v}" hai, yaani disha nahi di. Raftaar ${out[i].wind} li gayi, disha khali`); } else bad(); }
         else { const n = num(v); if (n === null) bad(); else out[i][key] = n; }
       });
     }
@@ -105,7 +106,7 @@ function parseObsRange(pages, flat, sec) {
 function parseCrops(pages) {
   const crops = []; let cols = null;
   for (const p of pages) {
-    const head = cellRows(p).find(r => /^(Crop|फसल)/i.test(r.cells[0].text) && r.cells.length >= 4);
+    const head = cellRows(p).find(r => /^(Crop|फसल)/i.test(r.cells[0].text) && r.cells.length >= 4 && /stage|अवस्था/i.test(r.cells[1].text) && /activit|क्रिया|प्रस्तावित/i.test(r.cells[2].text) && r.cells[2].text.length < 60);   // not a row that starts with "फसलें"
     if (head) cols = head.cells.slice(0, 4).map(c => [c.x0, c.x1]);
     if (!cols) continue;
     const at = c => cols.findIndex(([a, b]) => Math.abs(c.x0 - a) < 6 && Math.abs(c.x1 - b) < 6);
@@ -117,10 +118,16 @@ function parseCrops(pages) {
       let r = rows.find(r => Math.abs(r.top - top) < 3); if (!r) rows.push(r = { top, v: ['', '', '', ''] });
       r.v[at(c)] = `${r.v[at(c)]} ${c.text}`.trim();
     }
+    let first = !head;                  // first row on a page that continues the table
     for (const { v } of rows.sort((a, b) => b.top - a.top)) {
       if (!v.some(Boolean)) continue;
-      const last = crops[crops.length - 1];
-      if (!v[0] && last) {              // row continued from the previous page
+      const last = crops[crops.length - 1], top = first; first = false;
+      // row continued from the previous page, or a name split over two cells ("दलहन एंव तिलहन" + "फसलें")
+      // or cut by the page break ("Minor" + "Millets"): the new page then has no stage, or the old name is unfinished
+      const tail = !!v[0] && !!last && (/^(फसल|फसले|फसलें|फसलो|फसलों|crops?)$/i.test(v[0]) ||
+        (top && (/^(and|&|एवं|एंव)(\s|$)/i.test(v[0]) || !v[1] || /^(stage|अवस्था)$/i.test(v[1]) || /^(minor|kharif|rabi|summer|लघु|लघु धान्य|खरीफ|रबी|ग्रीष्मकालीन)$|(^|\s)(and|&|एवं|एंव|व)$/i.test(last.crop))));
+      if ((!v[0] || tail) && last) {
+        if (tail) last.crop += ' ' + v[0];
         if (v[1]) last.stage += ' ' + v[1];
         if (v[2]) last.activities += ' ' + v[2];
         if (v[3]) last.weather += ' ' + v[3];
@@ -128,6 +135,21 @@ function parseCrops(pages) {
     }
   }
   return crops.map(c => ({ crop: c.crop, stage: c.stage.trim(), activities: para(c.activities), weather: para(c.weather) }));
+}
+
+// Older bulletins (May 2025 se pehle): crop table has two columns and no header, "crop name | advice". No stage and no weather column.
+function parseCropsTwoCol(pages) {
+  const crops = [];
+  for (const p of pages.slice(1)) {
+    const wide = p.cells.filter(c => c.x1 - c.x0 > 380 && c.text.trim() && p.cells.every(o => o === c || o.x1 <= c.x0 + 6 || o.y0 >= c.y1 - 2 || o.y1 <= c.y0 + 2)).sort((a, b) => b.y1 - a.y1);
+    for (const [i, c] of wide.entries()) {
+      const names = p.cells.filter(n => Math.abs(n.x1 - c.x0) < 6 && n.x1 - n.x0 < 150 && n.y1 <= c.y1 + 4 && n.y1 > c.y0 + 2 && n.text.trim()).sort((a, b) => b.y1 - a.y1);
+      const name = names.map(n => n.text.trim()).join(' '), last = crops[crops.length - 1];
+      if (last && (!name || (i === 0 && /^((and|&|एवं|एंव)\s|फसल|crops?$|oil\s*seeds?\s+crops?$)/i.test(name)))) { if (name) last.crop += ' ' + name; last.activities += ' ' + c.text; }
+      else if (name) crops.push({ crop: name, activities: c.text });
+    }
+  }
+  return crops.map(c => ({ crop: c.crop, stage: '', activities: para(c.activities), weather: '' }));
 }
 
 function parseSection(pages, join) {
@@ -157,13 +179,21 @@ function parseSection(pages, join) {
   sec.obsSummary = text('obs_summary'); sec.forecastSummary = text('forecast_summary');
   for (const k of ['general', 'message', 'warning', 'agromet', 'fruit', 'animal']) sec[k] = para(text(k));
   sec.crops = parseCrops(pages);
+  if (!sec.crops.length) sec.crops = parseCropsTwoCol(pages);
   sec.obsRange = parseObsRange(pages, flat, sec);
   return sec;
 }
 
+const daily = require('./daily'), { readPage } = require('./ocr');
 async function parsePdf(buffer) {
   const doc = await readPdf(buffer);
-  if (doc.chars < 200) throw new Error('PDF mein text nahi hai (scanned image lagti hai). Iske liye OCR chahiye.');
+  if (doc.chars < 200) {           // scan: sirf roz ke mausam wali table OCR se padhi jati hai
+    let scan = null, bad = '';
+    await eachScan(buffer, async (image, n) => { const r = await readPage(image); if (r?.cells) scan = { ...r, n }; else if (r?.bad) bad = ` (page ${n}: ${r.bad})`; return !!scan; });
+    if (!scan) throw new Error(`Yeh scan (photo) wali PDF hai aur isme "Daily Weather Data" ki table nahi mili${bad}. Scan mein sirf wahi table padhi ja sakti hai.`);
+    return { daily: daily.parse({ pages: [scan], scan }) };
+  }
+  if (daily.matches(doc)) return { daily: daily.parse(doc) };
   if (mausamCG.matches(doc)) {
     const r = mausamCG.parse(doc);
     if (/\uFFFD/.test(JSON.stringify(r.sections))) r.issues.push('Hindi font ke kuch characters convert nahi hue');
@@ -174,7 +204,7 @@ async function parsePdf(buffer) {
     if (p.lines.some(l => /(Bulletin\s*No|बुलेटिन\s*क्रमांक)/i.test(l.text))) groups.push([]);
     if (groups.length) groups[groups.length - 1].push(p);
   }
-  if (!groups.length) throw new Error('Yeh bulletin format pehchana nahi gaya: na "Bulletin No." mila, na "वर्ष / क्रमांक / दिनांक".');
+  if (!groups.length) throw new Error('Yeh bulletin format pehchana nahi gaya: na "Bulletin No." mila, na "वर्ष / क्रमांक / दिनांक", na "Daily Weather Data of <mahina>".');
   const issues = [];
   if (doc.unknown.size) issues.push(`Hindi font ke kuch characters convert nahi hue: ${[...doc.unknown].join(' ')}`);
   if (doc.otherLegacy.size) issues.push(`Naya Hindi font mila jo supported nahi hai: ${[...doc.otherLegacy].join(', ')}`);
