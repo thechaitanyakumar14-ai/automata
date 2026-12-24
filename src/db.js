@@ -34,7 +34,7 @@ async function status(c, b) {
   return { dup: own.length ? `Bulletin No. ${b.bulletin_no} (${own[0].d}) pehle se database mein hai (id ${own[0].id}).` : null, blocked };
 }
 const forDb = (m, blocked) => blocked ? { ...m, bulletin: { ...m.bulletin, bulletin_no: null } } : m;
-async function checkExisting(b) { if (!hasDb() || !b.station_id || !b.bulletin_no) return {}; const c = await connect(); try { return await status(c, b); } finally { await c.end(); } }
+async function checkExisting(b) { if (!hasDb() || !b.station_id || !b.advisory_date) return {}; const c = await connect(); try { return await status(c, b); } finally { await c.end(); } }
 
 // Isi station aur date ki rows jo is bulletin ki nahi hain (jaise pehle haath se dali gayi entry).
 // summary / obsSummary: table ka unique key ek hi row rakhne deta hai, isliye inki jagah PDF wali row aati hai.
@@ -53,7 +53,7 @@ async function ownMain(c, b) {
   const [r] = await c.query('SELECT id, DATE(advisory_date) AS d FROM imd_advisory_main WHERE station_id = ? AND bulletin_no = ? AND DATE(advisory_date) IN (?)', [b.station_id, b.bulletin_no, dates]);
   if (r.length) return r;
   // bina number ke daala gaya wahi bulletin: date aur forecast ki from/to se pehchan
-  return (await c.query('SELECT id, DATE(advisory_date) AS d FROM imd_advisory_main WHERE station_id = ? AND bulletin_no IS NULL AND DATE(advisory_date) = ? AND `from_date` = ? AND `to_date` = ?', [b.station_id, b.advisory_date, b.from_date, b.to_date]))[0];
+  return (await c.query('SELECT id, DATE(advisory_date) AS d FROM imd_advisory_main WHERE station_id = ? AND bulletin_no IS NULL AND DATE(advisory_date) = ? AND `from_date` <=> ? AND `to_date` <=> ?', [b.station_id, b.advisory_date, b.from_date ?? null, b.to_date ?? null]))[0];
 }
 // Insert / override se pehle batane ke liye. Kuch badalta nahi.
 async function preview(m) {

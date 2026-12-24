@@ -40,6 +40,13 @@ Upload screen chahiye to `node server.js`, phir http://localhost:4100
 
   Scan (photo) wali yahi PDF bhi chalti hai: OCR project mein hi hai (`vendor/tesseract`, internet nahi chahiye). Chitthi wala panna apne aap chhoot jata hai. Padhi gayi table screen par aati hai; jo value saaf na ho us par `*` lagta hai aur insert se pehle poocha jata hai. Scan ki hui advisory (Hindi text) nahi padhi jati.
 
+- **IMD "Print Page"** (Raipur, April / July 2025 ki kuch PDF): har zila alag, sirf Hindi, hawa ki disha degree mein (8 dishaon mein badli jati hai). `src/parserMeghdoot.js`
+- Raipur ki PDF ke saath laga saar ("AGROMET ADVISORY SERVICE", English / Hindi) bhi padha jata hai: Raipur zile ki English rows usi se aati hain.
+
+## Data na mile to
+Insert rukta nahi: jo cheez PDF mein na mile (zila, fasal, bulletin number, forecast ki value) wo NULL jati hai aur Warning aati hai. Stage table mein na ho to sabse kareeb wali stage lagti hai (`src/mapper.js`: STAGE_WORDS, nearStage). Sirf station ya koi bhi date na milne par, ya PDF padhi hi na ja sake to insert nahi hota.
+Raipur ka chhota bulletin (3 panne, sirf Raipur ka forecast) bhi chalta hai.
+
 ## Kya insert hota hai
 imd_advisory_main, imd_advisory_detail (language_id 1 Hindi, 2 English), weather_forecast, weather_forecast_summary, weather_observation_summary, weather_observation.
 

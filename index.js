@@ -99,8 +99,9 @@ function explain(e) {
         if (r.scan && r.days.length) showScan(r);
         if (r.errors.length) throw new Error(r.errors.join('\n         '));
         if (r.doubts.length && !check) {
-          if (!process.stdin.isTTY) throw new Error('Scan mein kuch values saaf nahi hain. Terminal mein chalakar dekhein.');
-          if (!/^(y|yes|haan|ha)$/i.test(await ask('  Upar * wali values PDF se milayein. Sahi hain, daalein? (y/n): '))) throw new Error('Aapne mana kiya.');
+          // sahi hon to jaisi padhi gayi, warna sirf wahi values khali; baaki data har haal mein jata hai
+          const good = process.stdin.isTTY && /^(y|yes|haan|ha)$/i.test(await ask('  Upar * wali values PDF se milayein. Sahi hain? (y = daalein, n = sirf inhe khali chhodein): '));
+          if (!good) for (const x of r.doubts) { r.days.find(d => d.date === x.date)[x.field] = null; console.log(`  ${x.date} ${x.field}: khali`); }
         }
         const table = await chooseTable(), x = await agromet.saveDaily(r, table, check);
         console.log(`  ${table}: ${x.inserted} nayi row, ${x.updated} purani row ${check ? 'badlengi' : 'PDF ke data se badli'} (issue date ${x.issue})`);

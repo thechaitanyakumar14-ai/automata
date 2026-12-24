@@ -32,16 +32,42 @@ function toGray(im) {
   else { const n = data.length / (w * h) | 0; for (let i = 0, j = 0; i < d.length; i++, j += n) d[i] = n >= 3 ? (data[j] * 77 + data[j + 1] * 151 + data[j + 2] * 28) >> 8 : data[j]; }
   return { w, h, d };
 }
-// ghumana + size, ek hi baar (bilinear). (cx, cy) kendra
-function warp(g, rad, scale, lean = 0) {
+// ghumana + size (+ panne ka modh seedha karna), ek hi baar (bilinear). bend: straighten() ka nateeja
+function warp(g, rad, scale, bend) {
   const w = Math.round(g.w * scale), h = Math.round(g.h * scale), d = new Uint8Array(w * h).fill(255), c = Math.cos(rad) / scale, s = Math.sin(rad) / scale;
+  const S = 16, W = Math.ceil(w / S) + 2, DX = new Float32Array(W * (Math.ceil(h / S) + 2)), DY = new Float32Array(DX.length);
+  if (bend) for (let k = 0; k < DX.length; k++) {
+    const x = (k % W) * S / w * 2 - 1, y = (k / W | 0) * S / h * 2 - 1; let X = x, Y = y;
+    for (let i = 0; i < 3; i++) { const Y2 = y + bend.rows(X, Y) * 2, X2 = x + bend.cols(Y, X) * 2; X = X2; Y = Y2; }
+    DX[k] = (X - x) * w / 2; DY[k] = (Y - y) * h / 2;
+  }
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const u = x - w / 2 + lean * (y - h / 2), v = y - h / 2, X = u * c - v * s + g.w / 2, Y = u * s + v * c + g.h / 2, i = Math.floor(X), j = Math.floor(Y);
+    let u = x - w / 2, v = y - h / 2;
+    if (bend) {
+      const p = x / S, q = y / S, m = p | 0, n = q | 0, e = p - m, f = q - n, k = n * W + m;
+      u += (DX[k] * (1 - e) + DX[k + 1] * e) * (1 - f) + (DX[k + W] * (1 - e) + DX[k + W + 1] * e) * f;
+      v += (DY[k] * (1 - e) + DY[k + 1] * e) * (1 - f) + (DY[k + W] * (1 - e) + DY[k + W + 1] * e) * f;
+    }
+    const X = u * c - v * s + g.w / 2, Y = u * s + v * c + g.h / 2, i = Math.floor(X), j = Math.floor(Y);
     if (i < 0 || j < 0 || i >= g.w - 1 || j >= g.h - 1) continue;
     const a = X - i, b = Y - j, k = j * g.w + i;
     d[y * w + x] = (g.d[k] * (1 - a) + g.d[k + 1] * a) * (1 - b) + (g.d[k + g.w] * (1 - a) + g.d[k + g.w + 1] * a) * b;
   }
   return { w, h, d };
+}
+// Panna scanner par muda ya utha ho to lines jagah jagah alag tedhi hoti hain. Yahan wo modh nikalta hai jisse sabhi aadi lines ek saath seedhi hon.
+// -> f(x, y): line kitni upar/neeche khiski hai (panne ki unchai ka hissa); x, y -1 se 1
+function straighten(g, t) {
+  const P = []; for (let y = 1; y < g.h - 1; y++) { let n = 0; for (let x = 0; x <= g.w; x++) { if (x < g.w && g.d[y * g.w + x] < t) n++; else { if (n >= 25) for (let i = x - n; i < x; i += 6) P.push(i / g.w * 2 - 1, y); n = 0; } } }
+  const terms = [(x, y) => x, (x, y) => x * y, (x, y) => x * x, (x, y) => x * x * y, (x, y) => x * y * y, (x, y) => x * x * x], N = P.length / 2;
+  const B = terms.map(f => Float32Array.from({ length: N }, (_, i) => f(P[2 * i], P[2 * i + 1] / g.h * 2 - 1)));
+  const p = terms.map(() => 0), pos = Float32Array.from({ length: N }, (_, i) => P[2 * i + 1] + 200), H = new Float32Array(g.h + 400);
+  const score = (k, d) => { H.fill(0); const b = B[k]; for (let i = 0; i < N; i++) { const v = pos[i] - d * b[i], j = Math.floor(v); if (j < 0 || j >= H.length - 1) continue; H[j] += j + 1 - v; H[j + 1] += v - j; } let s = 0; for (const v of H) s += v * v; return s; };
+  for (const step of [2, 1, 1, 0.5, 0.25]) for (let k = 0; k < terms.length; k++) {
+    let best = 0, bs = score(k, 0); for (let n = -10; n <= 10; n++) { const s = n && score(k, n * step); if (s > bs) { bs = s; best = n * step; } }
+    if (best) { p[k] += best; for (let i = 0; i < N; i++) pos[i] -= best * B[k][i]; }
+  }
+  return (x, y) => { let s = 0; for (let k = 0; k < p.length; k++) s += p[k] * terms[k](x, y); return s / g.h; };
 }
 const quarter = g => { const w = g.w >> 1, h = g.h >> 1, d = new Uint8Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const k = 2 * y * g.w + 2 * x; d[y * w + x] = Math.min(g.d[k], g.d[k + 1], g.d[k + g.w], g.d[k + g.w + 1]); } return { w, h, d }; };
 function threshold(g) {      // Otsu
@@ -50,10 +76,15 @@ function threshold(g) {      // Otsu
   for (let i = 0; i < 256; i++) { wb += H[i]; if (!wb) continue; const wf = g.d.length - wb; if (!wf) break; sb += i * H[i]; const v = wb * wf * (sb / wb - (sum - sb) / wf) ** 2; if (v > best) { best = v; t = i; } }
   return Math.min(200, t + 15);
 }
-// lambi seedhi lines ke pixel: har y (ya x) par kitne kaale pixel lambi run mein hain
+// har y (ya x) par, 4 pixel upar-neeche tak milakar, panne ka kitna hissa lambi seedhi line se dhaka hai
+// (patli ya halki tedhi line ek hi pixel row mein nahi rehti, isliye padosi row bhi gini jati hain)
 function runs(g, t, min, vertical) {
-  const A = vertical ? g.w : g.h, B = vertical ? g.h : g.w, out = new Float64Array(A);
-  for (let a = 0; a < A; a++) { let n = 0; for (let b = 0; b <= B; b++) { const dark = b < B && g.d[vertical ? b * g.w + a : a * g.w + b] < t; if (dark) n++; else { if (n >= min) out[a] += n; n = 0; } } }
+  const A = vertical ? g.w : g.h, B = vertical ? g.h : g.w, sa = vertical ? 1 : g.w, sb = vertical ? g.w : 1, out = new Float64Array(A), last = new Int32Array(B).fill(-99), R = 4;
+  const add = (b, a) => { const from = Math.max(a - R, last[b] + R + 1, 0), to = Math.min(a + R, A - 1); for (let i = from; i <= to; i++) out[i]++; last[b] = a; };
+  for (let a = 0; a < A; a++) { let n = 0; for (let b = 0; b <= B; b++) {
+    const k = a * sa + b * sb, dark = b < B && (g.d[k] < t || a > 0 && g.d[k - sa] < t || a < A - 1 && g.d[k + sa] < t);
+    if (dark) n++; else { if (n >= min) for (let i = b - n; i < b; i++) add(i, a); n = 0; }
+  } }
   return out;
 }
 // photo kitni tedhi hai: jis kon par aadi lines sabse teekhi hon
@@ -72,6 +103,9 @@ function grid(g, t) {
   let ys = peaks(H, maxH * 0.45); if (ys.length < 20) return null;
   const y0 = Math.round(ys[0]), y1 = Math.round(ys[ys.length - 1]), band = { w: g.w, h: y1 - y0, d: g.d.subarray(y0 * g.w, y1 * g.w) };
   const V = runs(band, t, (y1 - y0) / ys.length * 1.6, true), xs = peaks(V, band.h * 0.25);
+  // beech ki koi row line chhoot gayi ho to do din mil jayenge: aise mein padhna band
+  const gaps = ys.slice(2).map((y, i) => y - ys[i + 1]).filter(v => v > 12), mid = [...gaps].sort((a, b) => a - b)[gaps.length >> 1];
+  if (gaps.some(v => v > mid * 1.5)) return { bad: 'table ki kuch lines saaf nahi hain' };
   const near = (l, gap) => l.filter((v, i) => !i || v - l[i - 1] > gap);
   return { ys: near(ys, 12), xs: near(xs, 12) };
 }
@@ -172,7 +206,8 @@ function finish(c, T) {
   const r = c.glyphs.map(v => guess(T, v)), digits = r.map(x => x.digit).join('');
   const wide = c.big.some(b => isWide(c, b)), sure = !wide && c.dots.length <= 1 && T.filter(Boolean).length === 10 && r.every(x => x.score > 0.8 && x.gap > 0.06);
   // namuna aur OCR dono ek hi kahein, ya namuna bahut saaf ho
-  const doubt = !(sure && (digits === c.ocr || r.every(x => x.score > 0.86 && x.gap > 0.12)));
+  const stacked = Math.max(...c.big.map(b => b.y1)) - Math.min(...c.big.map(b => b.y0)) > c.tall * 1.5;
+  const doubt = stacked || digits.length > 4 || !(sure && (digits === c.ocr || r.every(x => x.score > 0.86 && x.gap > 0.12)));
   const text = c.dots.length ? digits.slice(0, c.before) + '.' + digits.slice(c.before) : digits;
   return { text, doubt };
 }
@@ -191,9 +226,10 @@ function turn(g, n) {
 }
 async function tryPage(g) {
   const small = quarter(g), t0 = threshold(small), a = skew(small, t0);
-  const lean = Math.tan(skew(flip(warp(small, a, 1)), t0));      // khadi lines ka jhukav alag ho sakta hai
-  g = warp(g, a, 2400 / g.w, lean);
-  const t = threshold(g), G = grid(g, t); if (!G || G.xs.length !== 12) return G && { bad: `table mein ${G.xs.length - 1} column mile, 11 hone chahiye` };
+  const flat = warp(small, a, 1), bend = { rows: straighten(flat, t0), cols: straighten(flip(flat), t0) };
+  g = warp(g, a, 2400 / g.w, bend);
+  const t = threshold(g), G = grid(g, t); if (G?.bad) return G;
+  if (!G || G.xs.length !== 12) return G && { bad: `table mein ${G.xs.length - 1} column mile, 11 hone chahiye` };
   const { xs, ys } = G, H = g.h, cells = [], doubts = [], nums = [];
   const head = []; for (let k = 0; k < 11; k++) head.push((await recognize(inner(g, xs[k], ys[0], xs[k + 1], ys[1]), 6)).text.replace(/\s+/g, ' '));
   if (head.filter(h => /DATE|MAX|MIN|^RF|^RH|^VP|^WS|^EP|^SS|mm|kmph|hr/.test(h)).length < 5) return { bad: 'table ka header padha nahi gaya' };

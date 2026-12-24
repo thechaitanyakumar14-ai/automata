@@ -50,10 +50,10 @@ function runsOf(line) {
   const runs = []; let end = null;
   const add = (s, kruti) => { const r = runs[runs.length - 1]; if (r && r.kruti === kruti) r.text += s; else runs.push({ text: s, kruti }); };
   for (const it of line.items.sort((a, b) => a.x - b.x)) {
-    if (end !== null && (it.x - end > it.h * (it.loose ? 3 : 0.13) || (it.sp && !it.kruti && (it.loose || it.x - end > 0.5)))) add(' ', runs[runs.length - 1].kruti);
+    if (end !== null && (it.x - end > it.h * (it.loose ? 3 : 0.13) || (it.sp && (it.loose ? it.kruti !== 'kruti' : !it.kruti && it.x - end > 0.5)))) add(' ', runs[runs.length - 1].kruti);
     const raised = it.y - line.y > line.h * 0.25 && it.h < line.h * 0.8;
     if (it.bullet) add(BUL, false); else if (raised && /^[0oO]$/.test(it.str.trim())) add('°', false); else add(it.str, it.kruti);
-    end = it.x + it.w;
+    end = it.kruti === 'mangal' ? Math.max(end ?? 0, it.x + it.w) : it.x + it.w;      // matra ("े") akshar ke upar chhapti hai: uski jagah se khaali hissa naapne par "के न्द्र" ban jata tha
   }
   return runs;
 }
@@ -69,7 +69,7 @@ function render(lines, unknown) {
   return clean(m.map(r => r.kruti === 'kruti' ? toUnicode(r.text, unknown) : r.kruti === 'mangal' ? arrange(r.text, unknown) : r.text).join(''));
 }
 function clean(s) {
-  return s.replace(/([A-Za-z0-9])-[ ]*\n\s*(?=[A-Za-z0-9])/g, '$1-').replace(/\s+/g, ' ')
+  return s.replace(/([\u0915-\u0939]) +([\u0900-\u0903\u093a-\u093c\u093e-\u094d])/g, '$1$2 ').replace(/([A-Za-z0-9])-[ ]*\n\s*(?=[A-Za-z0-9])/g, '$1-').replace(/\s+/g, ' ')
     .replace(/ +([।,.;)])/g, '$1').replace(/\( +/g, '(').replace(/°\s+C/g, '°C').replace(/कि\.\s*ग्रा\./g, 'कि.ग्रा.').trim();
 }
 
@@ -124,7 +124,7 @@ async function readPdf(buffer) {
           const [rx, ry, rw, rh] = a.slice(k, k + 4); k += 4;
           const ax = ctm[0] * rx + ctm[4], bx = ctm[0] * (rx + rw) + ctm[4], ay = ctm[3] * ry + ctm[5], by = ctm[3] * (ry + rh) + ctm[5];
           const x = Math.min(ax, bx), y = Math.min(ay, by), w = Math.abs(bx - ax), h = Math.abs(by - ay);
-          if (w > (hasActual ? 12 : 22) && h > 10 && w < 0.75 * p.view[2]) seen.set([x, y, w, h].map(v => Math.round(v / 2)).join(), { x0: x, y0: y, x1: x + w, y1: y + h, items: [] });
+          if (w > (hasActual ? 12 : 22) && h > 10 && w < 0.8 * p.view[2]) seen.set([x, y, w, h].map(v => Math.round(v / 2)).join(), { x0: x, y0: y, x1: x + w, y1: y + h, items: [] });
         } else k += op === pdfjs.OPS.curveTo ? 6 : op === pdfjs.OPS.closePath ? 0 : (op === pdfjs.OPS.curveTo2 || op === pdfjs.OPS.curveTo3) ? 4 : 2;
       }
     });
@@ -142,7 +142,7 @@ async function readPdf(buffer) {
     }
     for (const c of cells) { c.text = render(linesOf(c.items), unknown); }
     const lines = linesOf(free).map(l => ({ y: l.y, raw: l, text: render([l], unknown) }));
-    pages.push({ n, lines, cells, all: linesOf(items).map(l => ({ y: l.y, text: render([l], unknown) })), kruti: items.filter(i => i.kruti === 'kruti').reduce((s, i) => s + i.str.length, 0), total: items.reduce((s, i) => s + i.str.length, 0) });
+    pages.push({ n, lines, cells, all: linesOf(items).map(l => ({ y: l.y, raw: l, text: render([l], unknown) })), kruti: items.filter(i => i.kruti === 'kruti').reduce((s, i) => s + i.str.length, 0), total: items.reduce((s, i) => s + i.str.length, 0) });
   }
   return { pages, unknown, otherLegacy, chars, join: ls => render(ls.map(l => l.raw), new Set()) };
 }
